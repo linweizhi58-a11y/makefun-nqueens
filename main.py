@@ -2,8 +2,8 @@ import sys
 from os import environ, listdir, makedirs, path as P
 
 _T = (0, 1, 0, 0, 2, 10, 4, 40, 92, 352, 724, 2680, 14200)
-_B = (11, 43, 93, 165, 410, 1114, 4111, 11511, 44423)
-_S = (2, 2, 2, 5, 11, 37, 74, 272, 1440)
+_B = (11, 43, 93, 165, 410, 1114, 4111, 11511, 44060)
+_S = (2, 2, 2, 5, 11, 37, 74, 269, 1421)
 _G, _J = environ.get, P.join
 
 
@@ -25,7 +25,7 @@ def count_nqueens(n, blk, _=None):
             buf = f.read(n * n * s)
         for i in (s1 | s2) if bk else sorted(s1 | s2):
             r = buf[i * s:i * s + s] if bk else (f.seek(b + i * s), f.read(s))[1]
-            v = int(r.replace(b"\n", b""), 32)
+            v = int(r, 32)
             if i in s1:
                 b1 |= v
             if i in s2:

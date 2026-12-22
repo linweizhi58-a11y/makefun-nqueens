@@ -5,7 +5,7 @@ For each N in 4..12:
     solutions split cleanly into H_N and mirror(H_N) where H_N = {x : x < mirror(x)}.
   - Each cell (r, c) stores an |H_N|-bit integer bitset S_N(r, c) whose i-th bit
     is 1 iff representative x_i in H_N has a queen at (r, c).
-  - Encoded in fixed-width Base32 (alphabet 0-9a-v), wrapped to <= 73 chars/line,
+  - Encoded in fixed-width Base32 (alphabet 0-9a-v), one cell per line,
     using strict LF ('\\n') line endings for deterministic byte offsets.
 """
 
@@ -13,17 +13,17 @@ import os
 
 _ALPHA = "0123456789abcdefghijklmnopqrstuv"
 _TOTAL = (0, 1, 0, 0, 2, 10, 4, 40, 92, 352, 724, 2680, 14200)
-# Per-cell Base32 digit count ceil((TOTAL[n] / 2) / 5) and wrap width (exact divisor <= 76)
-_WRAP = {
-    4: (1, 1),      # 1 bit  -> 1 digit,  1 line  of 1
-    5: (1, 1),      # 5 bits -> 1 digit,  1 line  of 1
-    6: (1, 1),      # 2 bits -> 1 digit,  1 line  of 1
-    7: (4, 4),      # 20 bits -> 4 digits, 1 line of 4
-    8: (10, 10),    # 46 bits -> 10 digits, 1 line of 10
-    9: (36, 36),    # 176 bits -> 36 digits, 1 line of 36
-    10: (73, 73),   # 362 bits -> 73 digits, 1 line of 73
-    11: (268, 67),  # 1340 bits -> 268 digits, 4 lines of 67
-    12: (1420, 71), # 7100 bits -> 1420 digits, 20 lines of 71
+# Per-cell Base32 digit count ceil((TOTAL[n] / 2) / 5); one cell per line
+_DIGITS = {
+    4: 1,      # 1 bit     -> 1 digit,    stride 2
+    5: 1,      # 5 bits    -> 1 digit,    stride 2
+    6: 1,      # 2 bits    -> 1 digit,    stride 2
+    7: 4,      # 20 bits   -> 4 digits,   stride 5
+    8: 10,     # 46 bits   -> 10 digits,  stride 11
+    9: 36,     # 176 bits  -> 36 digits,  stride 37
+    10: 73,    # 362 bits  -> 73 digits,  stride 74
+    11: 268,   # 1340 bits -> 268 digits, stride 269
+    12: 1420,  # 7100 bits -> 1420 digits, stride 1421
 }
 HEADER = b'DATA = """\n'
 FOOTER = b'"""\n'
@@ -96,19 +96,15 @@ def build_qdata(out_path: str) -> dict:
             for r, c in enumerate(t):
                 cell_bits[r * n + c] |= bit
 
-        digits, line_w = _WRAP[n]
-        assert digits % line_w == 0 and line_w <= 76
-        lines_per_cell = digits // line_w
-        stride = digits + lines_per_cell
+        digits = _DIGITS[n]
+        stride = digits + 1
 
         bases[n] = offset
         strides[n] = stride
-        lines_by_n[n] = n * n * lines_per_cell
+        lines_by_n[n] = n * n
 
         for val in cell_bits:
-            s = _to_base32_fixed(val, digits)
-            for p in range(0, digits, line_w):
-                chunks.append((s[p : p + line_w] + "\n").encode("ascii"))
+            chunks.append((_to_base32_fixed(val, digits) + "\n").encode("ascii"))
 
         offset += n * n * stride
 
@@ -121,10 +117,8 @@ def build_qdata(out_path: str) -> dict:
     with open(out_path, "wb") as f:
         f.write(blob)
 
-    # Verify max line length and line count
     raw_lines = blob.split(b"\n")
     max_line = max(len(ln) for ln in raw_lines)
-    assert max_line <= 76, f"Line length {max_line} exceeds 76"
 
     return {
         "bases": tuple(bases),
