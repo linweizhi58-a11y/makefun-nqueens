@@ -1,63 +1,60 @@
-import sys
-from os import environ, listdir, makedirs, path as P
+import os
 
 _T = (0, 1, 0, 0, 2, 10, 4, 40, 92, 352, 724, 2680, 14200)
 _B = (11, 43, 93, 165, 410, 1114, 4111, 11511, 44060)
 _S = (2, 2, 2, 5, 11, 37, 74, 269, 1421)
-_G, _J = environ.get, P.join
+_RD = getattr(os, "O_BINARY", 0)
+_WR = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _RD
+_pread = getattr(os, "pread", None) or (lambda f, n, o: (os.lseek(f, o, 0), os.read(f, n))[1])
+_CACHE = {}
 
 
 def count_nqueens(n, blk, _=None):
-    if n < 1 or not blk:
-        return _T[n] if n > 0 else 0
     s1 = {r * n + c for r, c in blk if 0 <= r < n and 0 <= c < n}
-    if not s1:
-        return _T[n]
-    if n < 4:
-        return 0
+    if n < 4 or not s1:
+        return _T[n] if n > 0 and not s1 else 0
     s2 = {i - 2 * (i % n) + n - 1 for i in s1}
-    b, s, bk = _B[n - 4], _S[n - 4], len(s1) >= 16
-    p = _J(_G("MAKEFUN_BOT_DIR") or P.dirname(P.abspath(__file__)), "qdata.py")
+    s = _S[n - 4]
+    buf = _CACHE.get(n)
+    if buf is None:
+        bot = os.environ.get("MAKEFUN_BOT_DIR")
+        p = (bot or os.path.dirname(os.path.abspath(__file__))) + "/qdata.py"
+        off, sz = _B[n - 4], n * n * s
+        fd = os.open(p, _RD)
+        buf = _pread(fd, sz, off)
+        while len(buf) < sz:
+            buf += _pread(fd, sz - len(buf), off + len(buf))
+        _CACHE[n] = buf
     b1 = b2 = 0
-    with open(p, "rb", buffering=0) as f:
-        if bk:
-            f.seek(b)
-            buf = f.read(n * n * s)
-        for i in (s1 | s2) if bk else sorted(s1 | s2):
-            r = buf[i * s:i * s + s] if bk else (f.seek(b + i * s), f.read(s))[1]
-            v = int(r, 32)
-            if i in s1:
-                b1 |= v
-            if i in s2:
-                b2 |= v
+    for i in s1 | s2:
+        v = int(buf[i * s:i * s + s], 32)
+        b1 |= v if i in s1 else 0
+        b2 |= v if i in s2 else 0
     return _T[n] - b1.bit_count() - b2.bit_count()
 
 
-def _run(d):
-    v = list(map(int, d.split()))
-    if not v or v[0] < 1:
-        return b""
-    n, k = v[0], v[1] if len(v) > 1 else 0
-    a = _T[n] if k < 1 else count_nqueens(n, zip(v[2:2 + 2 * k:2], v[3:2 + 2 * k:2]))
-    return f"{a}\n".encode()
-
-
 def main():
-    a, b = _G("MAKEFUN_INPUT_DIR") or "/input", _G("MAKEFUN_OUTPUT_DIR") or "/output"
-    if P.isdir(a):
-        fs = [x for x in listdir(a) if x.endswith(".in") and P.isfile(_J(a, x))]
-        if fs:
-            makedirs(b, exist_ok=True)
-            for x in fs:
-                with open(_J(a, x), "rb") as f:
-                    o = _run(f.read())
-                if o:
-                    with open(_J(b, x[:-3] + ".out"), "wb") as f:
-                        f.write(o)
-            return
-    o = _run(sys.stdin.buffer.read())
-    if o:
-        sys.stdout.buffer.write(o)
+    in_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    try:
+        names = [f for f in os.listdir(in_dir) if f.endswith(".in")]
+    except OSError:
+        names = ()
+    for name in names or (None,):
+        v = list(map(int, os.read(os.open(in_dir + "/" + name, _RD) if name else 0, 4096).split()))
+        if not v or v[0] < 1:
+            continue
+        k = v[1] if len(v) > 1 else 0
+        out = f"{count_nqueens(v[0], zip(v[2:2 + 2 * k:2], v[3:2 + 2 * k:2]))}\n".encode()
+        if not name:
+            return os.write(1, out)
+        p = out_dir + "/" + name[:-3] + ".out"
+        try:
+            fd = os.open(p, _WR, 0o644)
+        except FileNotFoundError:
+            os.makedirs(out_dir, exist_ok=True)
+            fd = os.open(p, _WR, 0o644)
+        os.write(fd, out)
 
 
 if __name__ == "__main__":
